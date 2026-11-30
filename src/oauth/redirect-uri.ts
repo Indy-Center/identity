@@ -44,8 +44,22 @@ export function validateReturnUrl(raw: string | undefined): string {
 
 /** The URL identity redirects to after login: `redirectUri` plus `code` (and `state`). */
 export function buildRedirectWithCode(redirectUri: string, code: string, state?: string): string {
+	return buildRedirect(redirectUri, 'code', code, state);
+}
+
+/** The URL identity redirects to when it can't log in: `redirectUri` plus `error` (and `state`). */
+export function buildRedirectWithError(redirectUri: string, error: string, state?: string): string {
+	return buildRedirect(redirectUri, 'error', error, state);
+}
+
+function buildRedirect(
+	redirectUri: string,
+	name: 'code' | 'error',
+	value: string,
+	state?: string
+): string {
 	const url = new URL(redirectUri);
-	url.searchParams.set('code', code);
+	url.searchParams.set(name, value);
 	if (state !== undefined) {
 		url.searchParams.set('state', state);
 	}

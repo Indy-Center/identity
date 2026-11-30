@@ -213,6 +213,80 @@ describe('GET /oauth/authorize — with an identity session (SSO)', () => {
 	});
 });
 
+describe('GET /oauth/authorize — prompt=none', () => {
+	const SILENT = { ...VALID, state: 'xyz', prompt: 'none' };
+	const silently = (token?: string, params: Record<string, string> = SILENT) =>
+		exports.default.fetch(authorizeUrl(params), {
+			redirect: 'manual',
+			headers: token ? { Cookie: `__Host-identity_session=${token}` } : {}
+		});
+
+	function expectLoginRequired(res: Response) {
+		expect(res.status).toBe(302);
+		const location = new URL(res.headers.get('Location')!);
+		expect(location.origin + location.pathname).toBe('https://charts.flyindycenter.com/kind');
+		expect(Object.fromEntries(location.searchParams)).toEqual({
+			tab: 'charts',
+			error: 'login_required',
+			state: 'xyz'
+		});
+	}
+
+	it('returns login_required instead of going to VATSIM, and sets no cookie', async () => {
+		const res = await silently();
+		expectLoginRequired(res);
+		expect(res.headers.getSetCookie()).toEqual([]);
+		expect(await makeDb(env.DB).select().from(authorizationCodes).all()).toHaveLength(0);
+	});
+
+	it('omits state when the client sent none', async () => {
+		const res = await silently(undefined, { ...VALID, prompt: 'none' });
+		expect(new URL(res.headers.get('Location')!).searchParams.has('state')).toBe(false);
+	});
+
+	it('returns a code for a signed-in browser, and leaves the legacy cookie alone', async () => {
+		const db = makeDb(env.DB);
+		const { cid } = await upsertFromVatsim(db, makeVatsimProfile({ cid: '8' }));
+		const { token } = await createSession(db, cid);
+
+		const res = await silently(token);
+		expect(res.status).toBe(302);
+		const location = new URL(res.headers.get('Location')!);
+		expect(location.searchParams.get('code')).toMatch(/^[a-z2-7]{32}$/);
+		expect(location.searchParams.get('state')).toBe('xyz');
+		expect(res.headers.getSetCookie()).toEqual([]);
+	});
+
+	it('returns login_required for an ended session and for a disabled user', async () => {
+		expectLoginRequired(await silently('not-a-real-token'));
+
+		const db = makeDb(env.DB);
+		const { cid } = await upsertFromVatsim(db, makeVatsimProfile({ cid: '9' }));
+		const { token } = await createSession(db, cid);
+		await setUserActive(db, cid, false, { reason: 'test' });
+		expectLoginRequired(await silently(token));
+	});
+
+	it('400s without redirecting for a redirect_uri the client may not use', async () => {
+		await expectErrorCode(
+			await silently(undefined, { ...SILENT, redirect_uri: 'https://evil.com/' }),
+			'invalid_return_url'
+		);
+		await seedClient(makeDb(env.DB), 'moodle', {
+			redirectUris: ['https://moodle.example.org/callback']
+		});
+		await expectErrorCode(
+			await silently(undefined, { ...SILENT, client_id: 'moodle' }),
+			'invalid_return_url'
+		);
+	});
+
+	it('ignores any other prompt', async () => {
+		const res = await silently(undefined, { ...SILENT, prompt: 'login' });
+		expect(new URL(res.headers.get('Location')!).origin).toBe('https://auth.vatsim.net');
+	});
+});
+
 describe('GET /oauth/authorize — registered clients', () => {
 	const MOODLE_REDIRECT = 'https://moodle.example.org/admin/oauth2callback.php';
 	const authorize = (clientId: string, redirectUri: string) =>

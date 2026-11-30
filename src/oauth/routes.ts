@@ -13,7 +13,12 @@ import { deleteSessionByToken, validateSession } from '../sessions/domain';
 import { getUser } from '../users/domain';
 import { createAuthorizationCode, exchangeAuthorizationCode } from './codes';
 import { userinfo } from './userinfo';
-import { buildRedirectWithCode, isAllowedRedirectUri, redirectAllowedFor } from './redirect-uri';
+import {
+	buildRedirectWithCode,
+	buildRedirectWithError,
+	isAllowedRedirectUri,
+	redirectAllowedFor
+} from './redirect-uri';
 import { clearLegacySessionCookie } from './legacy-cookie';
 import {
 	authenticateClient,
@@ -70,8 +75,13 @@ oauthRoutes.get(
 		tags: oauthTags,
 		summary: 'Start the authorization-code flow (RFC 6749 §4.1)',
 		description:
-			'Browser redirect. Registered clients must use an exactly registered redirect_uri; unregistered client_ids must redirect to https *.flyindycenter.com or http loopback. Returns 302 to the redirect_uri with ?code=&state=.',
-		responses: { 302: { description: 'Redirect to VATSIM, or back to redirect_uri with a code' } }
+			'Browser redirect. Registered clients must use an exactly registered redirect_uri; unregistered client_ids must redirect to https *.flyindycenter.com or http loopback. Returns 302 to the redirect_uri with ?code=&state=. With prompt=none it never goes to VATSIM: a browser with no identity session is returned with ?error=login_required&state=.',
+		responses: {
+			302: {
+				description:
+					'Redirect to VATSIM, or back to redirect_uri with a code (or, with prompt=none, error=login_required)'
+			}
+		}
 	}),
 	async (c) => {
 		// Every failure here is a 400 to the browser, never a redirect to an
@@ -94,6 +104,9 @@ oauthRoutes.get(
 			);
 		}
 		const { client_id: clientId, state } = parsed.data;
+		// A silent check (OIDC Core §3.1.2.1), which an app may run in a hidden
+		// iframe: never goes to VATSIM, and starts no login of its own.
+		const silent = c.req.query('prompt') === 'none';
 
 		// SSO: identity already knows this browser. Issue a code without VATSIM.
 		const existing = getCookie(c, 'identity_session', 'host');
@@ -101,11 +114,19 @@ oauthRoutes.get(
 			const session = await validateSession(db, existing);
 			if (session) {
 				const code = await createAuthorizationCode(db, session.cid, redirectUri, clientId);
-				logEvent('login', { cid: session.cid, client_id: clientId, via: 'sso' });
-				clearLegacySessionCookie(c);
+				logEvent('login', {
+					cid: session.cid,
+					client_id: clientId,
+					via: silent ? 'silent' : 'sso'
+				});
+				// Nobody chose to log in, so apps still on the legacy cookie keep it.
+				if (!silent) clearLegacySessionCookie(c);
 				return c.redirect(buildRedirectWithCode(redirectUri, code, state), 302);
 			}
 			deleteCookie(c, 'identity_session', { prefix: 'host' });
+		}
+		if (silent) {
+			return c.redirect(buildRedirectWithError(redirectUri, 'login_required', state), 302);
 		}
 
 		const oauthState = randomBase32(16);
