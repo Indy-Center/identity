@@ -37,7 +37,7 @@ Keep the access token in your own session. Call `/oauth/userinfo` again whenever
 
 To log in someone who already has an identity session without showing them anything, add `prompt=none` to the authorize URL and load it in a hidden iframe: it returns a code, or `error=login_required` when there is no session, and never goes to VATSIM. This works for apps on `*.flyindycenter.com` only, as browsers don't send identity's cookie to another site's iframe.
 
-Send users to `https://id.flyindycenter.com/logout?return_url=…` to sign out everywhere. The next sign-in from that browser, through any app, starts at a page with a **Sign in with VATSIM** button, as VATSIM itself may still have them logged in.
+Send users to `https://id.flyindycenter.com/logout?return_url=…` to sign out everywhere.
 
 A signed-in person can open [`/me`](https://id.flyindycenter.com/me) in their browser to see their own record, exactly as `/oauth/userinfo` returns it. It reads identity's cookie, so it needs no token, and it is read-only.
 
