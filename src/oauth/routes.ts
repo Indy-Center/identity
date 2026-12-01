@@ -20,6 +20,7 @@ import {
 	redirectAllowedFor
 } from './redirect-uri';
 import { clearLegacySessionCookie } from './legacy-cookie';
+import { needsSignInPrompt, signInPrompt } from './sign-in-prompt';
 import {
 	authenticateClient,
 	findClient,
@@ -75,8 +76,9 @@ oauthRoutes.get(
 		tags: oauthTags,
 		summary: 'Start the authorization-code flow (RFC 6749 §4.1)',
 		description:
-			'Browser redirect. Registered clients must use an exactly registered redirect_uri; unregistered client_ids must redirect to https *.flyindycenter.com or http loopback. Returns 302 to the redirect_uri with ?code=&state=. With prompt=none it never goes to VATSIM: a browser with no identity session is returned with ?error=login_required&state=.',
+			'Browser redirect. Registered clients must use an exactly registered redirect_uri; unregistered client_ids must redirect to https *.flyindycenter.com or http loopback. Returns 302 to the redirect_uri with ?code=&state=. With prompt=none it never goes to VATSIM: a browser with no identity session is returned with ?error=login_required&state=. A browser that logged out is first shown a page with a sign-in button.',
 		responses: {
+			200: { description: 'The sign-in page, after a logout' },
 			302: {
 				description:
 					'Redirect to VATSIM, or back to redirect_uri with a code (or, with prompt=none, error=login_required)'
@@ -128,6 +130,7 @@ oauthRoutes.get(
 		if (silent) {
 			return c.redirect(buildRedirectWithError(redirectUri, 'login_required', state), 302);
 		}
+		if (needsSignInPrompt(c)) return signInPrompt(c);
 
 		const oauthState = randomBase32(16);
 		const cookie = {

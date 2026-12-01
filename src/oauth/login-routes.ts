@@ -17,6 +17,7 @@ import { createAuthorizationCode } from './codes';
 import { userinfo } from './userinfo';
 import { buildRedirectWithCode, redirectAllowedFor, validateReturnUrl } from './redirect-uri';
 import { clearLegacySessionCookie } from './legacy-cookie';
+import { forgetLogout, rememberLogout } from './sign-in-prompt';
 
 // Only /login/callback lives here: it is the redirect URI registered with
 // VATSIM Connect. Logins start at GET /oauth/authorize (src/oauth/routes.ts).
@@ -96,6 +97,7 @@ loginRoutes.get('/callback', async (c) => {
 	});
 	deleteCookie(c, 'oauth_state', { prefix: 'host' });
 	deleteCookie(c, 'oauth_return', { prefix: 'host' });
+	forgetLogout(c);
 	clearLegacySessionCookie(c);
 
 	return c.redirect(buildRedirectWithCode(redirectUri, authorizationCode, state), 302);
@@ -119,6 +121,7 @@ logoutRoutes.get('/', async (c) => {
 	}
 
 	deleteCookie(c, 'identity_session', { prefix: 'host' });
+	rememberLogout(c);
 	clearLegacySessionCookie(c);
 
 	return c.redirect(returnUrl, 302);
